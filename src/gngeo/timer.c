@@ -39,6 +39,15 @@ timer_struct timers[MAX_TIMER];
 extern int nb_interlace;
 //int nb_timer=0;
 
+/* A timer that expires is noticed at the next slice boundary, but the chip
+ * reloads its counter at the exact expiry: a timer started from inside an
+ * expiry callback (the YM2610 reloading its counter) counts from the
+ * expiry time, not from the slice. Counting from the slice rounded every
+ * period up to whole slices: a game's music tempo ran 3-4% slow, and a
+ * looped sample restarted ~120 ms after it ended (nitd). */
+static int in_expiry;
+static double expiry_time;
+
 double timer_get_time(void) {
 //Uint32 timer_get_time(void) {
     return timer_count;
@@ -50,7 +59,7 @@ timer_struct *insert_timer(double duration, int param, void (*func) (int))
     int i;
     for (i = 0; i < MAX_TIMER; i++) {
 	if (timers[i].del_it) {
-	    timers[i].time = timer_count + duration;
+	    timers[i].time = (in_expiry ? expiry_time : timer_count) + duration;
 	    timers[i].param = param;
 	    timers[i].func = func;
 	    //printf("Insert_timer %d duration=%f param=%d\n",i,duration,timers[i].param);
@@ -92,10 +101,12 @@ void my_timer(void)
 	//timer_init_save_state();
 	init = 0;
 
-	/* the YM2610 timers count real time: one frame is NEO_FRAME_SECONDS */
+	/* the YM2610 timers count real time: one frame is NEO_FRAME_SECONDS.
+	 * The slots are freed by FMTimerInit when the sound chip starts; they
+	 * are not freed here: a sound driver can start a timer before this
+	 * first tick (mslug3 does at once), and freeing it here lost it for
+	 * good -- the chip saw it running and never started it again. */
 	inc = NEO_FRAME_SECONDS / nb_interlace;
-	for (i = 0; i < MAX_TIMER; i++)
-	    timers[i].del_it = 1;
     }
 
     timer_count += inc;
@@ -103,7 +114,10 @@ void my_timer(void)
     for (i = 0; i < MAX_TIMER; i++) {
 	if (timer_count >= timers[i].time && timers[i].del_it == 0) {
 	    //printf("Timer_expire %d duration=%f param=%d\n",i,timers[i].time,timers[i].param);
+	    in_expiry = 1;
+	    expiry_time = timers[i].time;
 	    if (timers[i].func) timers[i].func(timers[i].param);
+	    in_expiry = 0;
 	    timers[i].del_it = 1;
 	}
     }

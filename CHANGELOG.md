@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- No sound in games whose sound driver starts its timer right at power-on
+  (e.g. Metal Slug 3): the timer was lost and the driver waited for it
+  forever.
+- Music running 3-4% slow: the YM2610 timers lost a fraction of a period at
+  every tick. Looped music now restarts without a pause (Nightmare in the
+  Dark's stage music had a ~120 ms silence at each loop).
+
 ## [v0.0.7] - 2026-11-14
 
 ### Fixed
